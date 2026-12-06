@@ -1,4 +1,56 @@
-# 图片与视频对比 · Windows
+# VideoCompare · Windows
+
+English | [简体中文](#简体中文)
+
+Compare up to nine images and videos in an adjustable grid. Two panes can also be compared with a draggable wipe. Videos share a timeline, and still images stay in place during playback.
+
+## Download and run
+
+Download `VideoCompare-win-x64.zip` from [Releases](../../releases), extract the entire folder, then double-click `VideoCompare.exe`.
+
+Drop up to nine files onto the app to load them into panes A through I. You can also create a desktop shortcut pointing to `VideoCompare.exe` and drop files onto it to launch the app and load them automatically. Common image formats include PNG, JPEG, BMP, WebP, and TIFF. Animated images are shown as their first frame.
+
+## Controls
+
+| Action | How to use it |
+|---|---|
+| Adjust the layout | Choose the pane count and number of columns. Use **Wipe** for a two-pane comparison. Reducing the pane count hides the extra files until you restore it |
+| Manage files and sound | Click a pane’s letter to expand its file and volume controls. Each pane starts muted. **Swap** exchanges the two files and their volume settings. **Clear files** unloads all files and keeps the originals on disk |
+| Play and seek | Press Space or right-click the canvas to play or pause. Click or drag the timeline to seek at source resolution. Playback resumes on release if it was playing before the drag |
+| Step through frames | Use Left and Right for the previous and next frame, or Home and End for the first and last frame in the shared interval. Frame stepping uses the first visible video as its reference |
+| Inspect the view | Scroll to zoom, drag to pan, and press R to reset. Double-click a pane to toggle between a solo view and the comparison layout |
+| Show media details | Use **File info** to toggle the resolution, format or frame rate, duration where applicable, and file size |
+| Inspect with filters | Choose grayscale, invert, high contrast, lift shadows, luma zones, or edge detection. The same filter applies to all visible panes |
+| Change appearance | The app starts in dark mode. Use the theme button to switch to light mode. The language picker supports Simplified Chinese, Traditional Chinese, English, Russian, French, Korean, and Japanese |
+
+Playback loops by default. Each video is sampled by its frame timestamps, and the shortest visible video determines the shared interval.
+
+## View anchors
+
+Select **Add anchor** and click a point in a pane. While the anchor is active, it keeps that point centered in the selected pane, or at the canvas center in wipe mode. Use the wheel to zoom around the anchor. To add or edit a keyframe, seek to a time and drag the marker. Right-click while holding the left button to cancel the drag. Use `[` and `]` to jump between keyframes.
+
+Enable **Shift all keys** to move the entire anchor track by the same offset at any time. Pausing or deleting the anchor preserves the current framing. Press R to reset the view.
+
+## Export video
+
+Select **Export** to render the current comparison or a single video. Comparison exports retain the layout, zoom, anchor track, and filter. Single-video exports use the original framing and apply the current filter. Choose an available audio track or export silently. MP4 and MOV support H.264 and H.265, while AVI supports H.264.
+
+## Run from source and build
+
+Extract the Windows x64 embeddable Python 3.10.11 into `python-3.10.11-embed-amd64` in the project root. Install pip in that environment and enable `import site` in `python310._pth`. Run these commands from the project root in PowerShell:
+
+```powershell
+& .\python-3.10.11-embed-amd64\python.exe -m pip --isolated install --only-binary=:all: -r .\requirements.txt
+& .\python-3.10.11-embed-amd64\python.exe .\main.py
+```
+
+Run `& .\packaging\build.ps1` to build the Windows x64 portable version in `dist\VideoCompare`. Distribute the entire folder. Use `-Output` to build into a new directory.
+
+---
+
+## 简体中文
+
+图片与视频对比是一个 Windows 桌面工具，支持最多九路混合对比。
 
 ## 下载与启动
 
@@ -19,14 +71,14 @@
 |---|---|
 | 对比视图 | 支持二至九路网格，列数可手动指定。双路可切换到分割。减少窗口数量会隐藏多出来的素材，恢复窗口数量即可再次显示 |
 | 左右互换 | 点击顶部的「互换」。文件和音量一起交换，左侧始终为 A，右侧始终为 B |
-| 清空文件 | 点击顶部的「清空文件」，卸载 A、B 两路素材，保留磁盘上的源文件 |
+| 清空文件 | 点击顶部的「清空文件」，卸载所有素材，保留磁盘上的源文件 |
 | 播放与定位 | 空格播放或暂停，点击或拖动时间轴定位。Home / End 或播放键两侧的跳转按钮可查看第一帧及共享区间内的最后一帧 |
 | 循环播放 | 默认开启，到达对比终点时从头继续播放。点击「循环开」可关闭 |
-| 声音 | A、B 各自默认静音。点击对应视频上方的「静音」开启声音，用旁边的滑块单独调节音量 |
-| 逐帧 | ← / → 查看上一帧或下一帧。双路视频优先使用 A 的帧时间，混合对比以视频侧为准 |
+| 声音 | 各路默认静音。展开对应画面的字母按钮后，可开启声音并单独调节音量 |
+| 逐帧 | ← / → 查看上一帧或下一帧，以第一路可见视频的帧时间为准 |
 | 鼠标操作 | 双击画面切换单路或恢复上一次对比布局，右键单击播放或暂停 |
 | 观察细节 | 滚轮以鼠标为中心联动缩放，可缩小到适应画布大小的 0.1%。拖动画面平移，按 R 复位 |
-| 文件信息 | 默认显示在 A、B 各自画面的左下角，按素材类型显示信息。点击「文件信息」可隐藏或重新显示 |
+| 文件信息 | 默认开启，在各路画面的左下角按素材类型显示信息。点击「文件信息」可隐藏或重新显示 |
 | 视野锚定 | 点击「添加锚点」，用十字加绿圆光标在对应窗口选点，包括素材画面外的留白。落点后恢复普通光标。定位到其他时刻后，拖动绿圆可添加关键帧，在已有关键帧处拖动可调整位置 |
 | 界面主题 | 默认暗色。点击右上角的太阳切换到亮色，点击月亮切回暗色 |
 | 观察滤镜 | 从工具栏选择黑白亮度、反相、高对比度、暗部提升、亮度分区、边缘检测。所有可见画面使用相同滤镜 |
