@@ -1,0 +1,11 @@
+/python-*-embed-amd64/
+/项目对接文档/
+/启动.bat
+
+/dist/
+/dist-*/
+/packaging/tools/
+/packaging/work-*/
+/packaging/VideoCompare.ico
+__pycache__/
+*.py[cod]

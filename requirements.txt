@@ -1,0 +1,4 @@
+PySide6-Essentials==6.8.3
+PySide6-Addons==6.8.3
+av==16.1.0
+Pillow==12.0.0
