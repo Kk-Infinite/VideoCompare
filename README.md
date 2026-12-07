@@ -4,6 +4,30 @@ English | [简体中文](#简体中文)
 
 Compare up to nine images and videos in an adjustable grid. Two panes can also be compared with a draggable wipe. Videos share a timeline, and still images stay in place during playback.
 
+[Download for Windows x64](../../releases/latest)
+
+## VideoCompare in action
+
+### Inspect a color grade with the wipe
+
+Pull the divider across two versions of the same shot. In this example, lifted shadows reveal more detail over the lake and around Chicago’s street grid. The frame timestamps below the canvas show which frame each clip is displaying.
+
+![VideoCompare in English showing a draggable wipe between two grades of a nighttime Chicago clip](docs/screenshots/wipe-comparison.jpg)
+
+### Keep a detail in view with anchor keyframes
+
+Set keyframes along a shot and zoom in on the area you want to inspect. Here, four keyframes keep a section of the Himalayan ridgeline centered while comparing a warm and a cool grade.
+
+![Side-by-side mountain clips with a green anchor, four timeline keyframes, and the anchor controls](docs/screenshots/anchor-keyframes.jpg)
+
+### Review video, stills, and animation together
+
+This four-pane grid combines two still images, a video, and an animated WebP. Scrub one timeline to inspect the moving sources alongside the references.
+
+![Four-pane English preview with a reef photograph, a Chicago video, a mountain photograph, and an aurora animation](docs/screenshots/mixed-media-grid.jpg)
+
+Demo clips were made from still imagery. [Image credits](docs/screenshots/credits.md)
+
 ## Download and run
 
 Download `VideoCompare-win-x64.zip` from [Releases](../../releases), extract the entire folder, then double-click `VideoCompare.exe`.
