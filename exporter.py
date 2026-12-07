@@ -12,7 +12,7 @@ from PySide6.QtGui import QColor, QImage, QPainter
 
 from filters import filtered_image
 from framing import image_bounds, panes_for, split_clip
-from video import Decoder, Video
+from video import Animation, Decoder, Video
 
 
 @dataclass(frozen=True)
@@ -33,6 +33,7 @@ class ExportPlan:
     pan: QPointF = field(default_factory=QPointF)
     anchor: object = None
     held_center: QPointF | None = None
+    independent_views: dict = field(default_factory=dict)
     filter_mode: int = 0
     audio_side: int | None = None
 
@@ -56,7 +57,7 @@ class ExportWorker(QThread):
                 if self.cancelled.is_set():
                     return
                 sources[index] = Decoder.open_media(path)
-            if not any(isinstance(source, Video) for source in sources.values()):
+            if not any(isinstance(source, (Video, Animation)) for source in sources.values()):
                 raise ValueError("No video stream in the selected scope.")
             with NamedTemporaryFile(dir=plan.path.parent, suffix=".part", delete=False) as handle:
                 temporary = Path(handle.name)
@@ -67,7 +68,7 @@ class ExportWorker(QThread):
             status, message = "error", str(error)
         finally:
             for source in sources.values():
-                if isinstance(source, Video):
+                if isinstance(source, (Video, Animation)):
                     source.close()
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
@@ -109,7 +110,9 @@ class ExportWorker(QThread):
                     return
                 time = float(frame_index / plan.rate)
                 pictures = {
-                    index: source.picture(source.frame_at(time, jump=False)) if isinstance(source, Video) else source.picture
+                    index: (source.picture_at(time, plan.duration) if isinstance(source, Animation)
+                            else source.picture(source.frame_at(time, jump=False)) if isinstance(source, Video)
+                            else source.picture)
                     for index, source in sources.items()
                 }
                 anchor = plan.held_center
@@ -129,7 +132,8 @@ class ExportWorker(QThread):
                         if previous is None or previous[0] is not picture:
                             previous = cache[index] = (picture, filtered_image(picture.image, plan.filter_mode))
                         painter.setClipRect(clips[index])
-                        bounds = image_bounds(panes[index], picture.aspect, plan.zoom, pan, anchor)
+                        view = plan.independent_views.get(index, (plan.zoom, pan, anchor))
+                        bounds = image_bounds(panes[index], picture.aspect, *view)
                         painter.drawImage(bounds, previous[1])
                 frame = av.VideoFrame.from_bytes(bytes(buffer.constBits()), width, height, "rgba")
                 frame.pts = frame_index

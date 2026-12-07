@@ -8,14 +8,16 @@ Compare up to nine images and videos in an adjustable grid. Two panes can also b
 
 Download `VideoCompare-win-x64.zip` from [Releases](../../releases), extract the entire folder, then double-click `VideoCompare.exe`.
 
-Drop up to nine files onto the app to load them into panes A through I. You can also create a desktop shortcut pointing to `VideoCompare.exe` and drop files onto it to launch the app and load them automatically. Common image formats include PNG, JPEG, BMP, WebP, and TIFF. Animated images are shown as their first frame.
+Drop up to nine files onto the app to load them into panes A through I. You can also create a desktop shortcut pointing to `VideoCompare.exe` and drop files onto it to launch the app and load them automatically. Common image formats include PNG, JPEG, BMP, WebP, and TIFF. GIF, APNG, and animated WebP play on the shared timeline with their original frame delays.
 
 ## Controls
 
 | Action | How to use it |
 |---|---|
 | Adjust the layout | Choose the pane count and number of columns. Use **Wipe** for a two-pane comparison. Reducing the pane count hides the extra files until you restore it |
-| Manage files and sound | Click a pane’s letter to expand its file and volume controls. Each pane starts muted. **Swap** exchanges the two files and their volume settings. **Clear files** unloads all files and keeps the originals on disk |
+| Manage files and sound | Click a pane’s letter to expand its controls. The close button clears only that pane. Each pane starts muted. **Clear files** unloads all files and keeps the originals on disk |
+| Clean preview | Hide on-canvas controls, file information, the wipe handle and line, and anchor markers while keeping the toolbar accessible |
+| Independent zoom and pan | Use a pane’s lock button to move and zoom it independently. Lock it again to restore the shared framing immediately |
 | Play and seek | Press Space or right-click the canvas to play or pause. Click or drag the timeline to seek at source resolution. Playback resumes on release if it was playing before the drag |
 | Step through frames | Use Left and Right for the previous and next frame, or Home and End for the first and last frame in the shared interval. Frame stepping uses the first visible video as its reference |
 | Inspect the view | Scroll to zoom, drag to pan, and press R to reset. Double-click a pane to toggle between a solo view and the comparison layout |
@@ -23,7 +25,7 @@ Drop up to nine files onto the app to load them into panes A through I. You can 
 | Inspect with filters | Choose grayscale, invert, high contrast, lift shadows, luma zones, or edge detection. The same filter applies to all visible panes |
 | Change appearance | The app starts in dark mode. Use the theme button to switch to light mode. The language picker supports Simplified Chinese, Traditional Chinese, English, Russian, French, Korean, and Japanese |
 
-Playback loops by default. Each video is sampled by its frame timestamps, and the shortest visible video determines the shared interval.
+Playback loops by default. Each video is sampled by its frame timestamps. The shortest visible video determines the shared interval. With animations only, the longest animation determines the interval and shorter animations repeat within it.
 
 ## View anchors
 
@@ -63,7 +65,7 @@ Run `& .\packaging\build.ps1` to build the Windows x64 portable version in `dist
 & .\python-3.10.11-embed-amd64\python.exe .\main.py
 ```
 
-应用使用工作区内的便携 Python。可一次拖入最多九个文件，按 A 到 I 排列。点击画面左上角的字母可展开各路的文件及音量控件。支持 PNG、JPEG、BMP、WebP、TIFF 等常见图片格式，动图按首帧显示。
+应用使用工作区内的便携 Python。可一次拖入最多九个文件，按 A 到 I 排列。点击画面左上角的字母可展开各路的文件及音量控件。支持 PNG、JPEG、BMP、WebP、TIFF 等常见图片格式，GIF、APNG 和动态 WebP 按原帧间隔随共享时间轴播放。
 
 便携版在解压后可为 `VideoCompare.exe` 创建桌面快捷方式。把图片或视频拖到这个快捷方式上，程序会启动并自动载入，最多九个文件。快捷方式的目标直接指向 EXE。
 
@@ -72,6 +74,9 @@ Run `& .\packaging\build.ps1` to build the Windows x64 portable version in `dist
 | 对比视图 | 支持二至九路网格，列数可手动指定。双路可切换到分割。减少窗口数量会隐藏多出来的素材，恢复窗口数量即可再次显示 |
 | 左右互换 | 点击顶部的「互换」。文件和音量一起交换，左侧始终为 A，右侧始终为 B |
 | 清空文件 | 点击顶部的「清空文件」，卸载所有素材，保留磁盘上的源文件 |
+| 单路清除 | 展开画面左上角的字母按钮，点击关闭图标清除此路素材 |
+| 纯净模式 | 隐藏预览上的控件、文件信息、分割线和锚点。在画布下方的工具栏可关闭 |
+| 独立缩放和平移 | 展开对应窗口并点击锁图标解锁。再次锁定时立即恢复到共享构图 |
 | 播放与定位 | 空格播放或暂停，点击或拖动时间轴定位。Home / End 或播放键两侧的跳转按钮可查看第一帧及共享区间内的最后一帧 |
 | 循环播放 | 默认开启，到达对比终点时从头继续播放。点击「循环开」可关闭 |
 | 声音 | 各路默认静音。展开对应画面的字母按钮后，可开启声音并单独调节音量 |
@@ -98,7 +103,7 @@ Run `& .\packaging\build.ps1` to build the Windows x64 portable version in `dist
 
 六种观察滤镜分别位于 `filters` 下的独立文件，`filters/__init__.py` 负责注册滤镜与转换图像格式。
 
-两路以各自视频轨的起始时间归零，在同一时间轴上按帧时间戳选帧。底部显示实际呈现的 A、B 帧时间和差值，便于判断不同帧率下的取帧结果。双路播放以较短视频的结尾为对比终点。如源视频的开头内容本身错位，需先在素材侧对齐。
+各路以各自视频轨的起始时间归零，在同一时间轴上按帧时间戳选帧。最短的可见视频决定对比时长。只有动图时以最长动图为准，较短动图会在区间内重复播放。如源视频的开头内容本身错位，需先在素材侧对齐。
 
 画面使用软件解码，界面显示 8 位 RGB，主要用于 SDR 画面对比。高分辨率和高帧率素材的实时播放表现取决于机器性能。
 

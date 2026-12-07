@@ -38,6 +38,9 @@ class CompareCanvas(QWidget):
         self.zoom = 1.0
         self.pan = QPointF()
         self.held_center = None
+        self.independent_views = {}
+        self.pure = False
+        self.pan_side = None
         self.divider = 0.5
         self.drag = None
         self.last = QPointF()
@@ -93,6 +96,28 @@ class CompareCanvas(QWidget):
             return
         self.held_center = QPointF(self.current_anchor()[1])
         self.pan = QPointF()
+
+    def pane_view(self, index):
+        if index in self.independent_views:
+            return self.independent_views[index]
+        if self.view_locked():
+            return self.zoom, QPointF(), self.current_anchor()[1]
+        return self.zoom, self.pan, self.held_center
+
+    def set_pane_synchronized(self, index, synchronized):
+        if synchronized:
+            self.independent_views.pop(index, None)
+        elif index not in self.independent_views:
+            zoom, pan, center = self.pane_view(index)
+            self.independent_views[index] = (zoom, QPointF(pan), QPointF(center) if center is not None else None)
+        self.update_anchor_hover(self.last)
+        self.update()
+
+    def set_pure(self, enabled):
+        self.cancel_anchor_drag()
+        self.pure = enabled
+        self.update_anchor_hover(self.last)
+        self.update()
 
     def set_anchor_editing(self, editing):
         self.anchor_editing = editing
@@ -152,14 +177,14 @@ class CompareCanvas(QWidget):
         picture = self.pictures[index]
         if picture is None:
             return QRectF()
-        if self.view_locked():
-            return image_bounds(self.panes()[index], picture.aspect, self.zoom, QPointF(), self.current_anchor()[1])
-        return image_bounds(self.panes()[index], picture.aspect, self.zoom, self.pan, self.held_center)
+        return image_bounds(self.panes()[index], picture.aspect, *self.pane_view(index))
 
     def anchor_marker(self):
         if self.anchor_drag is None and not self.anchor_visible():
             return None
         side, point = self.current_anchor()
+        if self.pure or side in self.independent_views:
+            return None
         rect = self.image_rect(side)
         if rect.isEmpty():
             return None
@@ -211,6 +236,8 @@ class CompareCanvas(QWidget):
         self.zoom = 1.0
         self.pan = QPointF()
         self.held_center = None
+        for side in self.independent_views:
+            self.independent_views[side] = (1.0, QPointF(), None)
         self.zoom_changed.emit(self.zoom)
         self.update()
 
@@ -246,8 +273,7 @@ class CompareCanvas(QWidget):
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor("#343943"))
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, self.zoom <= 1)
+        painter.fillRect(self.rect(), QColor("#16181c" if self.pure else "#343943"))
         split = self.mode == 1 and self.solo is None
         visible = range(self.count) if self.solo is None else (self.solo,)
         for index in visible:
@@ -256,11 +282,12 @@ class CompareCanvas(QWidget):
             painter.setClipRect(clip)
             painter.fillRect(clip, QColor("#16181c"))
             if picture is not None:
+                painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, self.pane_view(index)[0] <= 1)
                 painter.drawImage(self.image_rect(index), picture.image)
-            elif clip.width() > 135:
+            elif not self.pure and clip.width() > 135:
                 self.paint_empty(painter, clip, index)
             accent = QColor(VIDEO_ACCENTS[index % len(VIDEO_ACCENTS)])
-            if self.drop_side == index:
+            if not self.pure and self.drop_side == index:
                 highlight = QColor(accent)
                 highlight.setAlpha(36)
                 painter.fillRect(clip, highlight)
@@ -268,6 +295,8 @@ class CompareCanvas(QWidget):
                 painter.setBrush(Qt.BrushStyle.NoBrush)
                 painter.drawRect(clip.adjusted(1, 1, -1, -1))
             painter.restore()
+        if self.pure:
+            return
         if split:
             self.paint_divider(painter)
         if self.info_visible:
@@ -426,19 +455,26 @@ class CompareCanvas(QWidget):
             return
         delta = event.angleDelta().y()
         steps = delta / 120 if delta else event.pixelDelta().y() / 48
-        new_zoom = max(MIN_ZOOM, min(24.0, self.zoom * 1.2 ** steps))
-        if new_zoom != self.zoom:
-            if not self.view_locked():
-                side = self.side(event.position())
-                if side is None:
-                    return
+        side = self.side(event.position())
+        if side is None:
+            return
+        independent = side in self.independent_views
+        zoom, pan, center = self.pane_view(side)
+        new_zoom = max(MIN_ZOOM, min(24.0, zoom * 1.2 ** steps))
+        if new_zoom != zoom:
+            if independent or not self.view_locked():
                 pane = self.panes()[side]
                 cursor = event.position() - pane.center()
                 anchor = QPointF(cursor.x() / pane.width(), cursor.y() / pane.height())
-                self.pan = anchor + (self.pan - anchor) * (new_zoom / self.zoom)
-            self.zoom = new_zoom
+                pan = anchor + (pan - anchor) * (new_zoom / zoom)
+            if independent:
+                self.independent_views[side] = (new_zoom, pan, center)
+            else:
+                self.zoom = new_zoom
+                if not self.view_locked():
+                    self.pan = pan
+                self.zoom_changed.emit(self.zoom)
             self.update_anchor_hover(event.position())
-            self.zoom_changed.emit(self.zoom)
             self.update()
         event.accept()
 
@@ -475,12 +511,17 @@ class CompareCanvas(QWidget):
                         self.anchor_drag = (side, rect)
                         self.setCursor(Qt.CursorShape.ClosedHandCursor)
                         self.update()
-        elif not self.view_locked() and self.side(self.last) is not None and any(self.pictures):
-            self.drag = "pan"
-            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+        else:
+            side = self.side(self.last)
+            if side is not None and self.pictures[side] is not None and (
+                side in self.independent_views or not self.view_locked()
+            ):
+                self.pan_side = side
+                self.drag = "pan"
+                self.setCursor(Qt.CursorShape.ClosedHandCursor)
 
     def on_divider(self, point):
-        if self.solo is not None or self.mode != 1 or not QRectF(self.rect()).contains(point):
+        if self.pure or self.solo is not None or self.mode != 1 or not QRectF(self.rect()).contains(point):
             return False
         handle = self.divider_handle().adjusted(-3, -3, 3, 3)
         return handle.contains(point) or abs(point.x() - self.width() * self.divider) <= 5
@@ -506,10 +547,15 @@ class CompareCanvas(QWidget):
             self.panes_changed.emit()
             self.update()
         elif self.drag == "pan":
-            side = self.side(previous)
-            pane = self.panes()[side if side is not None else 0]
+            side = self.pan_side
+            pane = self.panes()[side]
             movement = point - previous
-            self.pan += QPointF(movement.x() / pane.width(), movement.y() / pane.height())
+            offset = QPointF(movement.x() / pane.width(), movement.y() / pane.height())
+            if side in self.independent_views:
+                zoom, pan, center = self.independent_views[side]
+                self.independent_views[side] = (zoom, pan + offset, center)
+            else:
+                self.pan += offset
             self.update()
         self.update_anchor_hover(point)
         self.update_pointer()

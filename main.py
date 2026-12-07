@@ -21,14 +21,14 @@ from PySide6.QtWidgets import (
 
 from canvas import CompareCanvas
 from audio import VideoAudio
-from video import Decoder, MAX_PANES, PANE_NAMES, VideoInfo
+from video import AnimationInfo, Decoder, MAX_PANES, PANE_NAMES, TIMED_INFO, VideoInfo
 from view_anchor import ViewAnchor
 from filters import FILTERS
 from i18n import LANGUAGES, set_language, tr
 from exporter import ExportPlan, ExportWorker
 
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 
 
 STYLE = """
@@ -444,6 +444,9 @@ class Window(QMainWindow):
         self.info_button.setCheckable(True)
         self.info_button.setChecked(self.canvas.info_visible)
         tools_row.addWidget(self.info_button)
+        self.pure_button = button("纯净模式", self.toggle_pure, "隐藏预览画面上的所有控件和标记")
+        self.pure_button.setCheckable(True)
+        tools_row.addWidget(self.pure_button)
         self.anchor_edit = button("添加锚点", self.edit_anchor, "在素材所在窗口点选锚点位置")
         self.anchor_edit.setCheckable(True)
         tools_row.addWidget(self.anchor_edit)
@@ -586,7 +589,7 @@ class Window(QMainWindow):
     def export_video(self):
         if self.export_worker is not None or self.opening or self.scrubbing:
             return
-        videos = {index: info for index, info in enumerate(self.info[:self.count]) if isinstance(info, VideoInfo)}
+        videos = {index: info for index, info in enumerate(self.info[:self.count]) if isinstance(info, TIMED_INFO)}
         if not videos:
             return
         dialog = QDialog(self)
@@ -679,6 +682,7 @@ class Window(QMainWindow):
             pan=QPointF(self.canvas.pan) if comparison else QPointF(),
             anchor=deepcopy(self.view_anchor) if comparison and self.canvas.view_locked() else None,
             held_center=self.canvas.held_center if comparison else None,
+            independent_views=deepcopy(self.canvas.independent_views) if comparison else {},
             filter_mode=self.filter_mode, audio_side=audio_side,
         )
         progress = self.export_progress = QProgressDialog(tr("正在导出视频…"), tr("取消"), 0, 100, self)
@@ -714,6 +718,8 @@ class Window(QMainWindow):
         self.cards = []
         self.audio_controls = []
         self.pane_tools = []
+        self.pane_sync = []
+        self.pane_clear = []
         for index, side in enumerate(PANE_NAMES):
             panel = QFrame(self.canvas, objectName="paneTools")
             row = QHBoxLayout(panel)
@@ -750,6 +756,18 @@ class Window(QMainWindow):
             choose.setToolTip(tr("选择文件"))
             choose.clicked.connect(lambda checked, value=index: self.choose(value))
             inner.addWidget(choose)
+            sync = QToolButton()
+            sync.setCheckable(True)
+            sync.setChecked(True)
+            sync.clicked.connect(lambda checked, value=index: self.set_pane_synchronized(value, checked))
+            inner.addWidget(sync)
+            clear = QToolButton()
+            clear.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DialogCloseButton))
+            clear.setProperty("sourceTip", "清除此窗口的素材")
+            clear.setToolTip(tr("清除此窗口的素材"))
+            clear.setAccessibleName(clear.toolTip())
+            clear.clicked.connect(lambda checked, value=index: self.clear_pane(value))
+            inner.addWidget(clear)
             row.addWidget(content, 1)
             content.hide()
             expand.toggled.connect(self.position_pane_tools)
@@ -758,21 +776,43 @@ class Window(QMainWindow):
             self.cards.append(name)
             self.audio_controls.append((sound, volume))
             self.pane_tools.append((panel, expand, content))
+            self.pane_sync.append(sync)
+            self.pane_clear.append(clear)
+            self.update_pane_sync(index)
             self.update_sound_control(index)
             self.set_volume(audio, volume, 70)
 
     def position_pane_tools(self):
         for index, (panel, expand, content) in enumerate(self.pane_tools):
-            visible = index < self.canvas.count and self.canvas.solo in (None, index)
+            visible = not self.canvas.pure and index < self.canvas.count and self.canvas.solo in (None, index)
             if visible:
                 clip = self.canvas.pane_clip(index)
                 visible = clip.width() >= 32
                 if visible:
-                    content.setVisible(expand.isChecked() and clip.width() >= 155)
+                    content.setVisible(expand.isChecked() and clip.width() >= 165)
                     width = min(380, int(clip.width()) - 8) if not content.isHidden() else 31
                     panel.setGeometry(round(clip.left()) + 4, round(clip.top()) + 4, width, 30)
             panel.setVisible(visible)
         self.position_anchor_panel()
+
+    def toggle_pure(self, enabled):
+        if enabled:
+            self.edit_anchor(False)
+        self.canvas.set_pure(enabled)
+        self.position_pane_tools()
+        self.refresh_anchor_tools()
+
+    def set_pane_synchronized(self, index, synchronized):
+        self.canvas.set_pane_synchronized(index, synchronized)
+        self.update_pane_sync(index)
+
+    def update_pane_sync(self, index):
+        sync = self.pane_sync[index]
+        synchronized = index not in self.canvas.independent_views
+        sync.setChecked(synchronized)
+        sync.setText("🔒" if synchronized else "🔓")
+        sync.setToolTip(tr("解锁此窗口的缩放和平移" if synchronized else "恢复此窗口的同步缩放和平移"))
+        sync.setAccessibleName(sync.toolTip())
 
     def change_grid(self, index):
         if self.opening or self.scrubbing:
@@ -840,6 +880,8 @@ class Window(QMainWindow):
         for index, (_, volume) in enumerate(self.audio_controls):
             self.set_volume(self.audio[index], volume, volume.value())
             self.update_sound_control(index)
+            self.update_pane_sync(index)
+            self.pane_clear[index].setAccessibleName(self.pane_clear[index].toolTip())
         self.update_cards()
         self.update_status()
         self.refresh_controls()
@@ -912,9 +954,9 @@ class Window(QMainWindow):
         exists = anchor.side is not None
         time = self.anchor_time(anchor.side)
         self.canvas.set_anchor_whole(exists and self.anchor_whole.isChecked() and time is not None)
-        self.anchor_edit.setEnabled(not exists and any(self.canvas.pictures) and not self.opening)
+        self.anchor_edit.setEnabled(not self.canvas.pure and not exists and any(self.canvas.pictures) and not self.opening)
         if exists:
-            is_video = isinstance(self.info[anchor.side], VideoInfo)
+            is_video = isinstance(self.info[anchor.side], TIMED_INFO)
             self.anchor_previous.setVisible(is_video)
             self.anchor_next.setVisible(is_video)
             self.anchor_remove_key.setVisible(is_video)
@@ -932,7 +974,7 @@ class Window(QMainWindow):
 
     def position_anchor_panel(self):
         side = self.view_anchor.side
-        visible = side is not None and side < self.canvas.count and self.canvas.solo in (None, side)
+        visible = not self.canvas.pure and side is not None and side < self.canvas.count and self.canvas.solo in (None, side)
         if visible:
             clip = self.canvas.pane_clip(side)
             self.anchor_tools.adjustSize()
@@ -1005,7 +1047,7 @@ class Window(QMainWindow):
         self.pause()
         target = self.position
         if self.canvas.solo is None:
-            if not isinstance(self.info[index], VideoInfo):
+            if not isinstance(self.info[index], TIMED_INFO):
                 self.image_view_position = target
             self.canvas.set_solo(index)
         else:
@@ -1082,7 +1124,7 @@ class Window(QMainWindow):
 
     @staticmethod
     def file_filter():
-        images = "*.png *.jpg *.jpeg *.bmp *.webp *.gif *.tif *.tiff *.ico *.jfif"
+        images = "*.png *.apng *.jpg *.jpeg *.bmp *.webp *.gif *.tif *.tiff *.ico *.jfif"
         videos = "*.mp4 *.mkv *.mov *.webm *.avi *.m4v *.wmv *.mpg *.mpeg *.ts *.m2ts *.flv *.mxf"
         return f"{tr('图片与视频')} ({images} {videos});;{tr('图片')} ({images});;{tr('视频')} ({videos});;{tr('所有文件')} (*)"
 
@@ -1119,9 +1161,34 @@ class Window(QMainWindow):
             audio.set_source(None, 0.0)
         self.canvas.set_solo(None)
         self.delete_anchor()
+        self.canvas.independent_views.clear()
+        for index in range(MAX_PANES):
+            self.update_pane_sync(index)
         self.canvas.reset_view()
         self.opening = True
         self.queue("clear", 0.0)
+        self.refresh_controls()
+
+    def clear_pane(self, index):
+        if not self.info[index] or self.opening or self.scrubbing or self.closing:
+            return
+        resume = self.playing or self.resume_after_scrub
+        self.pause()
+        self.resume_after_scrub = resume
+        if self.view_anchor.side == index:
+            self.delete_anchor()
+        self.set_pane_synchronized(index, True)
+        self.audio_controls[index][0].setChecked(False)
+        self.toggle_audio(index, False)
+        self.audio[index].set_source(None, 0.0)
+        target = self.position
+        if self.canvas.solo == index:
+            self.canvas.set_solo(None)
+            if self.image_view_position is not None:
+                target = self.image_view_position
+            self.image_view_position = None
+        self.opening = True
+        self.queue("clear_pane", (index, target))
         self.refresh_controls()
 
     def refresh_controls(self):
@@ -1136,8 +1203,10 @@ class Window(QMainWindow):
         self.columns_picker.setEnabled(not self.opening and not self.scrubbing)
         self.clear_button.setEnabled(any(self.info) and not self.opening)
         self.export_button.setEnabled(self.export_worker is None and not self.opening and
-                                      any(isinstance(info, VideoInfo) for info in self.info[:self.count]))
+                                      any(isinstance(info, TIMED_INFO) for info in self.info[:self.count]))
         for index, (sound, volume) in enumerate(self.audio_controls):
+            self.pane_clear[index].setEnabled(bool(self.info[index]) and not self.opening and not self.scrubbing)
+            self.pane_sync[index].setEnabled(bool(self.info[index]) and not self.opening)
             available_audio = bool(self.info[index] and self.info[index].has_audio and not self.opening)
             if sound.isEnabled() != available_audio:
                 self.update_sound_control(index)
@@ -1207,7 +1276,7 @@ class Window(QMainWindow):
                         self.audio[index].set_source(new.path, new.audio_offset)
                     else:
                         self.audio[index].set_source(None, 0.0)
-        elif kind == "clear":
+        elif kind in ("clear", "clear_pane"):
             self.opening = False
         elif kind == "swap":
             self.opening = False
@@ -1245,7 +1314,7 @@ class Window(QMainWindow):
         elif self.playing:
             for audio in self.audio:
                 audio.sync(self.playback_time())
-        if kind in ("seek", "swap") and self.resume_after_scrub and not self.scrubbing:
+        if kind in ("seek", "swap", "clear_pane") and self.resume_after_scrub and not self.scrubbing:
             self.resume_after_scrub = False
             if self.position < self.duration:
                 self.play()
@@ -1269,6 +1338,8 @@ class Window(QMainWindow):
             if isinstance(info, VideoInfo):
                 rate = f"{info.fps:.3f}".rstrip("0").rstrip(".") + " fps" if info.fps else tr("未知")
                 columns.append((tr("视频信息"), ((tr("时长"), timestamp(info.duration)), resolution, (tr("帧率"), rate), size)))
+            elif isinstance(info, AnimationInfo):
+                columns.append((tr("动图信息"), ((tr("时长"), timestamp(info.duration)), resolution, (tr("格式"), info.format), size)))
             else:
                 columns.append((tr("图片信息"), (resolution, (tr("格式"), info.format), size)))
         self.canvas.set_file_info(columns)
@@ -1349,6 +1420,9 @@ class Window(QMainWindow):
         if reference is None:
             reference = next((index for index, info in enumerate(self.info[:self.count])
                               if isinstance(info, VideoInfo)), None)
+            if reference is None:
+                reference = next((index for index, info in enumerate(self.info[:self.count])
+                                  if isinstance(info, AnimationInfo)), None)
         if reference is None:
             return
         picture = self.canvas.pictures[reference]

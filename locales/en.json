@@ -1,4 +1,10 @@
 {
+  "纯净模式": "Clean preview",
+  "隐藏预览画面上的所有控件和标记": "Hide all controls and markers on the preview",
+  "清除此窗口的素材": "Clear this pane",
+  "解锁此窗口的缩放和平移": "Unlock zoom and pan for this pane",
+  "恢复此窗口的同步缩放和平移": "Restore synchronized zoom and pan",
+  "动图信息": "Animation info",
   "在任意时刻拖动可平移所有关键帧": "Drag at any time to shift all keyframes",
   "关于": "About",
   "版本": "Version",

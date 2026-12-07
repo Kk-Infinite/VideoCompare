@@ -1,10 +1,12 @@
 import math
 import os
+from bisect import bisect_right
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, replace
 
 import av
+from PIL import Image
 from PySide6.QtCore import QObject, Qt, Signal, Slot
 from PySide6.QtGui import QImage, QImageReader, QTransform
 from filters import filtered_image
@@ -41,6 +43,15 @@ class ImageInfo:
 
 
 @dataclass(frozen=True)
+class AnimationInfo(ImageInfo):
+    duration: float
+    fps: float
+
+
+TIMED_INFO = (VideoInfo, AnimationInfo)
+
+
+@dataclass(frozen=True)
 class Picture:
     image: QImage
     time: float | None
@@ -60,6 +71,57 @@ class StillImage:
             raise ValueError(tr("无法读取图片：{message}", message=reader.errorString()))
         self.info = ImageInfo(path, image.width(), image.height(), os.path.getsize(path), image_format)
         self.picture = Picture(image, None, image.width() / image.height())
+
+
+class Animation:
+    def __init__(self, path, image):
+        self.image = image
+        self.first = int(bool(image.info.get("default_image")))
+        self.times = []
+        elapsed_ms = 0.0
+        for index in range(self.first, image.n_frames):
+            image.seek(index)
+            image.load()  # WebP exposes the delay when the frame is loaded.
+            self.times.append(elapsed_ms / 1000)
+            elapsed_ms += image.info.get("duration") or 100
+        self.duration = elapsed_ms / 1000
+        self.info = AnimationInfo(path, image.width, image.height, os.path.getsize(path),
+                                  "APNG" if image.format == "PNG" else image.format,
+                                  self.duration, len(self.times) / self.duration)
+        self.cached_index = None
+        self.cached_picture = None
+
+    def close(self):
+        self.image.close()
+
+    def frame_index(self, time, interval):
+        time = max(0.0, min(time, interval - 2 * EPSILON))
+        cycle = math.floor((time + EPSILON) / self.duration)
+        index = bisect_right(self.times, time - cycle * self.duration + EPSILON) - 1
+        return cycle, max(0, index)
+
+    def picture_at(self, time, interval):
+        cycle, index = self.frame_index(time, interval)
+        stamp = cycle * self.duration + self.times[index]
+        if self.cached_index != index:
+            self.image.seek(self.first + index)
+            rgba = self.image.convert("RGBA")
+            frame = QImage(rgba.tobytes(), rgba.width, rgba.height, rgba.width * 4,
+                           QImage.Format.Format_RGBA8888).copy()
+            self.cached_index = index
+            self.cached_picture = Picture(frame, stamp, rgba.width / rgba.height)
+        elif self.cached_picture.time != stamp:
+            self.cached_picture = replace(self.cached_picture, time=stamp)
+        return self.cached_picture
+
+    def step_time(self, time, interval, direction):
+        cycle, index = self.frame_index(time, interval)
+        index = cycle * len(self.times) + index + direction
+        if index < 0:
+            return 0.0
+        cycle, index = divmod(index, len(self.times))
+        stamp = cycle * self.duration + self.times[index]
+        return stamp if stamp < interval - EPSILON else time
 
 
 class Video:
@@ -242,6 +304,12 @@ class Video:
         return picture
 
 
+def comparison_duration(media):
+    media = tuple(media)
+    videos = [item.duration for item in media if isinstance(item, Video)]
+    return min(videos) if videos else max((item.duration for item in media if isinstance(item, Animation)), default=0.0)
+
+
 class Decoder(QObject):
     ready = Signal(object)
     closed = Signal()
@@ -252,8 +320,12 @@ class Decoder(QObject):
         self.filter_cache = [None] * MAX_PANES
         self.pool = ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1), thread_name_prefix="compare")
 
-    def render(self, index, media, time, kind, cancelled, mode):
-        if not isinstance(media, Video):
+    def render(self, index, media, time, kind, cancelled, mode, interval):
+        if isinstance(media, Animation):
+            if cancelled is not None and cancelled.is_set():
+                raise PreviewCancelled()
+            picture = media.picture_at(time, interval)
+        elif not isinstance(media, Video):
             picture = media.picture if media else None
         elif cancelled is not None:
             picture = media.preview_at(time, cancelled)
@@ -285,6 +357,15 @@ class Decoder(QObject):
         reader = QImageReader(path)
         reader.setDecideFormatFromContent(True)
         if reader.canRead():
+            if bytes(reader.format()) in (b"gif", b"png", b"webp"):
+                image = Image.open(path, formats=("GIF", "PNG", "WEBP"))
+                try:
+                    if getattr(image, "is_animated", False):
+                        return Animation(path, image)
+                except Exception:
+                    image.close()
+                    raise
+                image.close()
             return StillImage(path, reader)
         video = Video(path)
         try:
@@ -312,10 +393,13 @@ class Decoder(QObject):
                         continue
                     old = self.media[index]
                     self.media[index] = candidate
-                    if isinstance(candidate, Video):
+                    if isinstance(candidate, (Video, Animation)):
                         time = 0.0
-                    if isinstance(old, Video):
+                    if isinstance(old, (Video, Animation)):
                         old.close()
+            elif kind == "clear_pane":
+                index, time = payload
+                self.unload_pane(index)
             elif kind == "preview":
                 time, cancelled = payload
             else:
@@ -330,12 +414,13 @@ class Decoder(QObject):
                 for index, media in enumerate(self.media)
             ]
             videos = [media for media in visible if isinstance(media, Video)]
-            if kind in ("open", "seek", "clear", "swap"):
+            if kind in ("open", "seek", "clear", "clear_pane", "swap"):
                 loaded = [media for media in self.media if isinstance(media, Video)]
                 for video in loaded:
                     video.preview_limit = PREVIEW_CACHE_BYTES // max(1, len(loaded))
                     video.trim_previews()
             reference = videos[0] if videos else None
+            duration = comparison_duration(visible)
             if kind == "next" and reference is not None:
                 reference.frame_at(time, jump=False)
                 if reference.next_frame is not None:
@@ -344,37 +429,37 @@ class Decoder(QObject):
                 selected = reference.frame_at(time, strict=True)
                 if selected is not None:
                     time = selected[0]
-
-            duration = min((video.duration for video in videos), default=0.0)
+            elif kind in ("next", "previous"):
+                animation = next((item for item in visible if isinstance(item, Animation)), None)
+                if animation is not None:
+                    time = animation.step_time(time, duration, 1 if kind == "next" else -1)
             if kind == "last":
                 time = max(0.0, duration - 2 * EPSILON)
             if time >= duration and kind in ("next", "previous"):
                 time = payload
             time = max(0.0, min(time, duration))
-            jobs = [(index, media, time, kind, cancelled, filter_mode) for index, media in enumerate(visible)]
+            jobs = [(index, media, time, kind, cancelled, filter_mode, duration) for index, media in enumerate(visible)]
             if len(videos) >= 3 and kind in ("play", "preview"):
                 futures = [self.pool.submit(self.render, *job) for job in jobs]
                 wait(futures)
                 pictures = [future.result() for future in futures]
             else:
                 pictures = [self.render(*job) for job in jobs]
-            duration = min((video.duration for video in videos), default=0.0)
+            duration = comparison_duration(visible)
             if time > duration:
                 time = duration
                 for index, media in enumerate(visible):
-                    if isinstance(media, Video):
-                        pictures[index] = self.render(index, media, time, "play", None, filter_mode)
-            if kind == "last" and videos:
+                    if isinstance(media, (Video, Animation)):
+                        pictures[index] = self.render(index, media, time, "play", None, filter_mode, duration)
+            if kind == "last":
                 # Select the final presentation frame in the shared interval.
                 time = max((p.time for p in pictures if p and p.time is not None), default=0.0)
         except PreviewCancelled:
             pictures = None
         except Exception as error:
             errors.append(f"{tr('读取文件失败')}\n{error}")
-            duration = min(
-                (media.duration for index, media in enumerate(self.media)
-                 if index < count and isinstance(media, Video) and solo in (None, index)), default=0.0,
-            )
+            duration = comparison_duration(media for index, media in enumerate(self.media)
+                                           if index < count and solo in (None, index))
             pictures = None
         info = tuple(
             replace(media.info, duration=media.duration) if isinstance(media, Video) else media.info if media else None
@@ -383,11 +468,14 @@ class Decoder(QObject):
         self.ready.emit((kind, revision, time, duration, pictures, info, errors))
 
     def unload(self):
-        self.filter_cache = [None] * MAX_PANES
-        for index, media in enumerate(self.media):
-            if isinstance(media, Video):
-                media.close()
-            self.media[index] = None
+        for index in range(MAX_PANES):
+            self.unload_pane(index)
+
+    def unload_pane(self, index):
+        media = self.media[index]
+        if isinstance(media, (Video, Animation)):
+            media.close()
+        self.media[index] = self.filter_cache[index] = None
 
     @Slot()
     def shutdown(self):

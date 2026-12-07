@@ -1,4 +1,10 @@
 {
+  "纯净模式": "Aperçu épuré",
+  "隐藏预览画面上的所有控件和标记": "Masquer toutes les commandes et repères de l’aperçu",
+  "清除此窗口的素材": "Vider ce volet",
+  "解锁此窗口的缩放和平移": "Déverrouiller le zoom et le déplacement de ce volet",
+  "恢复此窗口的同步缩放和平移": "Rétablir la synchronisation du zoom et du déplacement",
+  "动图信息": "Infos animation",
   "在任意时刻拖动可平移所有关键帧": "Glisser à tout moment pour décaler toutes les clés",
   "关于": "À propos",
   "版本": "Version",
